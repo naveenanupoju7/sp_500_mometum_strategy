@@ -1,76 +1,90 @@
-# S&P 500 Quantitative Momentum Strategy (Baseline vs HQM 80/20) — Yahoo Finance
+# S&P 500 Cross-Sectional Momentum Strategy
+### Baseline vs HQM 80/20 | Monthly Rebalancing Backtest (2016–2025)
 
-This repo contains a working implementation of the strategy logic from the deck **"A Quantitative Momentum Strategy for the S&P 500"** using **Yahoo Finance** data via [`yfinance`](https://pypi.org/project/yfinance/).
+---
 
-## What it does
+## What This Project Does
 
-1. Pulls the **current S&P 500 constituents** from Wikipedia.
-2. Downloads **~1 year** of daily price data for all tickers from Yahoo Finance.
-3. Computes simple momentum returns using trading-day lookbacks:
-   - 1M ≈ 21 trading days
-   - 3M ≈ 63 trading days
-   - 6M ≈ 126 trading days
-   - 1Y ≈ 252 trading days
-4. Builds two portfolios:
-   - **Baseline**: Top 50 stocks by **1Y return**, **equal-weight**
-   - **HQM 80/20**:
-     - Computes percentile ranks for returns over **1M / 3M / 6M / 1Y**
-     - **HQM score** = average of those percentile ranks
-     - Selects top 50 by HQM score
-     - Allocates **80%** of capital equally across top 10 names and **20%** equally across the remaining 40
-5. Produces a **trades table** (shares to buy) for a chosen portfolio value.
-6. Exports outputs to **Excel** and **CSV**.
+This project builds and backtests two quantitative momentum strategies on the
+S&P 500 universe over 10 years (2016–2025). The idea is simple: stocks that
+have performed well recently tend to keep outperforming in the near term —
+this is the **momentum effect**, one of the most well-documented anomalies
+in academic finance (Jegadeesh & Titman, 1993).
 
-## Files
+The backtest simulates the full portfolio lifecycle every month:
+1. Compute momentum signals using only past data (no look-ahead)
+2. Select top 50 stocks
+3. Allocate capital based on strategy weights
+4. Hold for one month
+5. Rebalance — sell exits, adjust positions, buy new entrants
+6. Repeat for 107 months
 
-- `sp500_momentum_strategy_yahoo.ipynb` — main notebook
-- `requirements_yahoo.txt` — Python dependencies
-- Outputs generated after running the notebook:
-  - `momentum_outputs.xlsx`
-  - `baseline_trades.csv`
-  - `hqm8020_trades.csv`
-- Cache folder (auto-created):
-  - `cache_yahoo/` — stores downloaded price data as Parquet for faster reruns
+---
 
-## Quickstart
+## Two Strategies
 
-### 1) Create a virtual environment (recommended)
+### Baseline
+- **Signal**: 12-month return
+- **Selection**: Top 50 stocks by 12M return
+- **Weights**: Equal weight — 2% per stock (50 stocks × 2% = 100%)
 
-```bash
-python -m venv .venv
-source .venv/bin/activate   # macOS/Linux
-# .venv\Scripts\activate  # Windows PowerShell
-```
+### HQM 80/20 (High Quality Momentum)
+- **Signal**: Average of cross-sectional percentile ranks across 1M, 3M, 6M, 12M returns
+- **Selection**: Top 50 stocks by HQM composite score
+- **Weights**: Concentrated — top 10 get 8% each (80% of capital), remaining 40 get 0.5% each (20% of capital)
 
-### 2) Install dependencies
+The HQM score rewards stocks that are **consistently strong across all time horizons**, not just one lucky period:
 
-```bash
-pip install -r requirements_yahoo.txt
-```
+$$\text{HQM}_i = \frac{\text{pr}_i^{1M} + \text{pr}_i^{3M} + \text{pr}_i^{6M} + \text{pr}_i^{12M}}{4}$$
 
-### 3) Run the notebook
+---
 
-Open and run:
+## Results (107 months, Jan 2016 – Dec 2025)
 
-- `sp500_momentum_strategy_yahoo.ipynb`
+| Strategy | Cumulative Return | Annual Return | Annual Vol | Sharpe | Max Drawdown |
+|----------|:-----------------:|:-------------:|:----------:|:------:|:------------:|
+| Baseline (Top 50 by 12M) | 569.4% | 26.1% | 19.6% | 1.21 | −20.9% |
+| **HQM 80/20** | **797.8%** | **30.7%** | **21.2%** | **1.33** | −22.1% |
+| SPY Benchmark | 248.8% | 16.4% | 15.6% | 0.91 | −23.9% |
 
-You can run it in Jupyter Lab / Notebook or VS Code.
+- Both strategies **crushed SPY** in cumulative return (569%/798% vs 249%)
+- HQM achieved the **best Sharpe ratio (1.33)** — highest return per unit of risk
+- Surprisingly, SPY had the **worst max drawdown** (−23.9%) of all three
 
-## Configuration
+---
 
-Inside the notebook (top section), adjust:
+## How It Works
 
-- `PORTFOLIO_VALUE_USD` — how much money you want to allocate
-- `TOP_N` — number of stocks selected (default 50)
-- `TOP_TIER` — top tier size for HQM portfolio (default 10)
-- `TOP_TIER_WEIGHT` / `BOTTOM_TIER_WEIGHT` — 80/20 weights by default
+### Data
+- **Universe**: S&P 500 constituents scraped from Wikipedia (~503 tickers)
+- **Prices**: Daily adjusted close prices via Yahoo Finance (`yfinance`)
+- **Benchmark**: SPY
 
-## Notes / Caveats
+### Momentum Windows
+| Label | Trading Days |
+|-------|-------------|
+| 1M | 21 |
+| 3M | 63 |
+| 6M | 126 |
+| 12M | 252 |
 
-- **Yahoo Finance availability:** Sometimes Yahoo throttles requests. This notebook downloads tickers in **one bulk call**, and caches results to reduce repeated requests.
-- **Missing data:** Some tickers may have missing prices or corporate action issues; those tickers are dropped if a 1Y return can’t be computed.
-- This is a **selection + allocation** implementation. A full backtest would simulate periodic rebalancing dates and include transaction costs/slippage.
+### Rebalancing Process (every month-end)
+1. **Sell** stocks that dropped out of the top 50
+2. **Trim** stocks that grew above their target weight
+3. **Top up** stocks that are below their target weight
+4. **Buy** new entrants to the top 50
+5. Leftover cash from rounding is pooled back into the next rebalance
 
-## License
+### Performance Metrics
 
-Add a license if you plan to open-source this (e.g., MIT).
+| Metric | Formula |
+|--------|---------|
+| Annual Return | $(1 + \bar{r}_{monthly})^{12} - 1$ |
+| Annual Volatility | $\sigma_{monthly} \times \sqrt{12}$ |
+| Sharpe Ratio | $(R_{annual} - r_f)\;/\;\sigma_{annual}$, $r_f = 2\%$ |
+| Max Drawdown | Largest peak-to-trough fall in equity curve |
+
+---
+
+## Project Structure
+
